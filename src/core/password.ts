@@ -4,8 +4,8 @@
  * The heuristic is a FLOOR, not zxcvbn: length-dominant scoring with
  * penalties for the failure modes naive meters are criticized for (common
  * roots with digit suffixes, identifier-derived passwords, sequences).
- * Swap in zxcvbn via AuthFlowConfig.assessStrength — see docs/THEMING.md /
- * docs/ADAPTERS.md for the 5-line lazy import.
+ * Swap in zxcvbn via AuthFlowConfig.assessStrength — see docs/THEMING.md §7
+ * for the 5-line lazy import.
  *
  * The score gates nothing by itself; `meetsPolicy` (minLength / maxLength /
  * custom rules) is the only submit gate.

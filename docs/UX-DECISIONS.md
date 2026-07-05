@@ -98,9 +98,12 @@ why, and where it came from. Full research synthesis:
     gmail.com). *Sources:* mailcheck.
 17. **Passkey conditional UI as a host slot.** `getPasskeySession(signal)`
     runs while the email step is mounted so registered passkeys appear in the
-    email field's dropdown; the template aborts on unmount and before submit
-    and completes via `flow.completeExternally(session)`. WebAuthn server
-    work stays host-owned. *Sources:* brief's conditional-mediation section.
+    email field's dropdown; the template aborts on unmount and before submit,
+    restarts the request with a fresh signal when a submit fails while the
+    email step remains (so one mis-typed address never kills the passkey
+    suggestion), and completes via `flow.completeExternally(session)`.
+    WebAuthn server work stays host-owned. *Sources:* brief's
+    conditional-mediation section.
 18. **Last-used method badge.** `localStorage['auth:last-method']` (guarded
     access) badges the matching OAuth button "Last used"; set on OAuth click
     and on password/code success. *Source:* Vercel.
@@ -188,7 +191,7 @@ why, and where it came from. Full research synthesis:
 
 ## Deliberate deviations from the research brief
 
-The brief (RESEARCH-BRIEF.md) is the evidence; the SPEC made six deliberate
+The brief (RESEARCH-BRIEF.md) is the evidence; the SPEC made seven deliberate
 product calls against it. Reproduced honestly (SPEC §14):
 
 1. **Default enumeration mode is `route`, not `code-first`.** The brief
@@ -224,6 +227,14 @@ product calls against it. Reproduced honestly (SPEC §14):
 6. **No shadcn `registry.json` in v1.** Distribution is plain copy-in;
    registry packaging is a documented future enhancement
    ([ARCHITECTURE.md §8](./ARCHITECTURE.md)).
+7. **No `maxlength` attribute on the OTP input.** The brief's attribute stack
+   includes `maxlength="6"`, but browsers enforce maxlength on paste *before*
+   the input event fires: pasting a space-formatted code (`123 456` — a
+   common OTP email rendering) gets clamped to `123 45`, sanitizes to five
+   digits, and never auto-submits — conflicting with the brief's own "OTP
+   codes fully pastable" requirement (WCAG 3.3.8). The input's sanitizer
+   (`replace(/\D/g,'').slice(0,6)`) enforces the six-digit cap after
+   stripping non-digits instead, so every paste shape survives. (SPEC §14.7)
 
 ## Copy, as shipped
 
@@ -258,7 +269,7 @@ any subset via `config.copy`; functions receive the interpolated values.
 | `codeLabel` | `6-digit code` |
 | `verify` | `Verify code` |
 | `resend` | `Resend code` |
-| `resendIn` | ``(sec) => `Resend code in 0:${String(sec).padStart(2,'0')}` `` |
+| `resendIn` | ``(sec) => `Resend code in ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}` `` |
 | `codeSent` | ``(email) => `New code sent to ${email}` `` |
 | `spamHint` | `Don't see it? Check your spam folder.` |
 | `forgotHeading` | `Reset your password` |
@@ -273,6 +284,7 @@ any subset via `config.copy`; functions receive the interpolated values.
 | `successHeading` | `You're in` |
 | `successContext` | `Redirecting…` |
 | `editEmail` | ``(email) => `Change email address: ${email}` `` (aria-label) |
+| `dismissSuggestion` | `Dismiss suggestion` (aria-label for the suggestion's × button) |
 | `showPassword` | `Show password as plain text. Warning: this will display your password on the screen.` |
 | `hidePassword` | `Hide password` |
 | `capsLockOn` | `Caps Lock is on.` |

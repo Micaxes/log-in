@@ -10,6 +10,9 @@ An identifier-first sign-up/sign-in flow: email first, then the backend routes t
 sign-in, sign-up, emailed code, or SSO. Three layers: `src/core` (zero-dependency state
 machine), `src/react` (reference UI), `src/styles` (token-based theming). Copy-in source, not a package.
 
+**Requirements:** the host needs `react`/`react-dom` ≥ 19 for the reference UI (see §4
+step 0 for why, and for the React 18 workaround). `src/core` has no React dependency at all.
+
 ## 2. Invariants — never change when porting
 
 Verbatim from `docs/SPEC.md` §11, enforced by the test suite (§5 below):
@@ -94,13 +97,43 @@ export type AuthErrorCode =                          // closed union — map, ne
 | OAuth providers | `oauthProviders` (`{ id, label, icon? }[]`) + `onOAuth(providerId)` — the host owns the redirect/popup. |
 | Passkeys | `getPasskeySession(signal)` prop — resolve a `Session` via WebAuthn conditional mediation, or `null`. |
 | Focus behavior | `stepFocus="heading"` for strict-WCAG deployments (default `"input"`). |
-| Password policy | `passwordPolicy` (`minLength`/`maxLength`/`custom`); `assessStrength` to plug in zxcvbn (see `docs/THEMING.md` / `docs/ADAPTERS.md`). |
+| Password policy | `passwordPolicy` (`minLength`/`maxLength`/`custom`); `assessStrength` to plug in zxcvbn (see `docs/THEMING.md` §7). |
 | Misc props | `collectName`, `termsUrl`, `privacyUrl`, `autofocusEmail`, `resendCooldownSec`, `className`, `onStepChange`. |
 | Browser history | Opt-in: `bindHistory(flow)` from `src/core/history.ts`. Leave off when the host router owns history. |
 
 ## 4. Port checklist
 
 Execute in order.
+
+0. **Check the React floor, copy the files, stand up the test rig.**
+   - **React ≥ 19** (`react`/`react-dom`). The reference UI uses the boolean `inert` prop
+     on the exiting panel in `src/react/components/StepTransition.tsx`, which is only typed
+     in `@types/react` ≥ 19 and is dropped at runtime by React 18 (console warning:
+     "Received `true` for a non-boolean attribute"). On a React 18 host, typecheck fails
+     with TS2322 "Property 'inert' does not exist" at that JSX attribute — that error *is*
+     this version floor, not a bug in the component. If you must stay on React 18, do NOT
+     delete `inert` (it keeps the exiting `aria-hidden` panel unfocusable during the 250ms
+     transition); set it imperatively via a ref callback instead:
+     `ref={(el) => { exitingPanelRef.current = el; if (el) el.inert = true }}`. Avoid the
+     `inert=""` string hack — it inverts to `false` if the host later upgrades to React 19,
+     where `inert` is a real boolean prop. (`useSyncExternalStore`/`useId` set an absolute
+     React ≥ 18 floor; `src/core` has no React dependency.)
+   - **Copy** `src/core/`, `src/react/`, `src/styles/`, `src/adapters/contract.ts`, and
+     `src/test-setup.ts` into the host. Optionally also `src/adapters/mock.ts` +
+     `src/adapters/mock.test.ts` if you want the demo backend during development
+     (otherwise step 5's delete is a no-op). The SPEC §12 test files ride along inside
+     `core/` and `react/` — they are the verification harness (§5), not optional extras,
+     and `contract.ts`/`test-setup.ts` are what they need to run.
+   - **Install the dev dependencies** the test files import:
+     `npm i -D vitest jsdom @testing-library/react @testing-library/user-event @testing-library/jest-dom`
+   - **Configure vitest** in the host (`vitest.config.ts`, or the `test` block of the
+     host's vite config):
+     `{ test: { environment: 'jsdom', setupFiles: ['<copied-path>/test-setup.ts'], include: ['<copied-path>/**/*.test.{ts,tsx}'] } }`
+   - *Lighter fallback* if the host refuses test dependencies: exclude `**/*.test.*` and
+     `test-setup.ts` from the host tsconfig (the runtime source typechecks standalone) and
+     run the SPEC §12 suite from the template checkout instead — but that cannot cover
+     step 3's contract test against your real adapter, so the in-host setup is the
+     primary path.
 
 1. **Inventory the host design system.** Find the host's tokens (CSS custom properties,
    Tailwind theme, etc.) and note: font stack, base font size, primary color + its contrast
@@ -114,12 +147,12 @@ Execute in order.
    | Ours | Purpose | Host equivalent |
    |---|---|---|
    | `--auth-font-family` / `--auth-font-family-mono` | text / code stack | |
-   | `--auth-font-size-base` / `-sm` / `-lg` / `-xl` | type scale (base must stay ≥ 16px — iOS zoom) | |
-   | `--auth-color-bg` / `-surface` / `-text` / `-text-muted` | page, card, text colors | |
+   | `--auth-font-size-base` / `-sm` / `-lg` / `-xl` | type scale (base must stay ≥ 16px — iOS zoom); `-lg` is reserved — defined but not consumed by the shipped CSS | |
+   | `--auth-color-bg` / `-surface` / `-text` / `-text-muted` | card + text colors; `-bg` is the page backdrop *for the host's own wrapper* — the shipped CSS never paints outside the card, so apply it to your page container or skip it | |
    | `--auth-color-primary` / `-primary-contrast` / `-primary-hover` | primary button | |
    | `--auth-color-border` / `-border-focus` | input borders | |
    | `--auth-color-error` / `-error-bg` | error text / alert background | |
-   | `--auth-color-success` / `-warning` / `-warning-bg` | strength meter, caps-lock hint | |
+   | `--auth-color-success` / `-warning` / `-warning-bg` | met rules & success icon / caps-lock text & mid-strength segments / reserved — defined but not consumed by the shipped CSS | |
    | `--auth-radius-card` / `--auth-radius-control` | corner radii | |
    | `--auth-space` | 4px spacing base (multiples via calc) | |
    | `--auth-card-max-width` / `--auth-card-padding` | card geometry | |
@@ -163,6 +196,16 @@ Execute in order.
    The card doesn't center itself — the host layout owns positioning. If the page isn't a
    dedicated auth route, pass `autofocusEmail={false}`.
 
+   **React Server Components hosts (Next.js app router, etc.):** `<AuthFlow>` is
+   client-only (hooks, DOM, localStorage). Add `'use client'` at the top of the module
+   that renders it, and define `onSuccess` / `onOAuth` / `getPasskeySession` in that same
+   client module — function props cannot cross a server→client boundary. A thin
+   `app/<route>/page.tsx` can stay a server component that renders your client wrapper;
+   marking only the copied `react/index.ts` as client is NOT sufficient, because the
+   function props would still originate in a server component. The copied source also
+   assumes a bundler-style TS setup (JSX transform, extensionless relative imports) — use
+   `moduleResolution: "bundler"` (or `"node"`), not `"nodenext"`.
+
 5. **Delete demo chrome if unwanted:** `demo/`, `src/adapters/mock.ts`, and
    `src/adapters/mock.test.ts`. Keep `src/adapters/contract.ts` — it now tests your real adapter.
 
@@ -170,9 +213,12 @@ Execute in order.
 
 ## 5. Verification
 
+In this repo: `npm run typecheck && npm test`. In a host port, run the host's
+equivalents against the copied tree (both work only after §4 step 0's setup):
+
 ```sh
-npm run typecheck
-npm test
+npx tsc --noEmit    # host tsconfig must include the copied files
+npx vitest run      # jsdom environment + test-setup.ts per step 0's vitest config
 ```
 
 The SPEC §12 test files are the enforcement mechanism for §2 — they must pass unmodified

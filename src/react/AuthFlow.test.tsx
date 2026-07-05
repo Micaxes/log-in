@@ -1,8 +1,10 @@
+import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthFlow } from './AuthFlow'
 import type { AuthFlowProps } from './AuthFlow'
+import { StepTransition } from './components/StepTransition'
 import type {
   AuthAdapter,
   AuthErrorCode,
@@ -64,6 +66,24 @@ async function goToSignIn(user: ReturnType<typeof userEvent.setup>, email = 'dem
   await user.type(screen.getByLabelText('Email'), email)
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   await screen.findByRole('heading', { name: 'Welcome back' })
+}
+
+/** Drives the sign-up path (new@…) through to the verifyCode step. */
+async function goToVerifyCode(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText('Email'), 'new@example.com')
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  await screen.findByRole('heading', { name: 'Create your account' })
+  await user.type(screen.getByLabelText('Create a password'), CORRECT_PASSWORD)
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+  await screen.findByRole('heading', { name: 'Check your email' })
+}
+
+/** AuthFlow's single polite status region (async announcements). */
+function statusRegion(container: HTMLElement): HTMLElement {
+  // div-scoped: StrengthMeter renders its own visually-hidden status span.
+  const region = container.querySelector<HTMLElement>('div.auth-visually-hidden[role="status"]')
+  expect(region).not.toBeNull()
+  return region!
 }
 
 /**
@@ -343,5 +363,265 @@ describe('AuthFlow', () => {
     expect(signal?.aborted).toBe(false)
     await goToSignIn(user)
     expect(signal?.aborted).toBe(true)
+  })
+
+  it('re-arms passkey conditional UI after a submit that stays on the email step', async () => {
+    const signals: AbortSignal[] = []
+    const getPasskeySession = vi.fn(
+      (signal: AbortSignal) =>
+        new Promise<Session | null>(() => {
+          signals.push(signal)
+        }),
+    )
+    const { user } = renderFlow({ getPasskeySession })
+    expect(getPasskeySession).toHaveBeenCalledTimes(1)
+
+    // Invalid syntax: the submit aborts the request but never leaves the step.
+    await user.type(screen.getByLabelText('Email'), 'not-an-email')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByText('Enter an email address in the format name@example.com.')
+
+    await waitFor(() => expect(getPasskeySession).toHaveBeenCalledTimes(2))
+    expect(signals[0].aborted).toBe(true)
+    expect(signals[1].aborted).toBe(false)
+  })
+
+  it('re-arms passkey conditional UI after a lookup that fails with a network error', async () => {
+    const getPasskeySession = vi.fn(
+      (_signal: AbortSignal) => new Promise<Session | null>(() => {}),
+    )
+    const { user } = renderFlow({
+      adapter: createTestAdapter({ lookup: async () => fail('network') }),
+      getPasskeySession,
+    })
+    expect(getPasskeySession).toHaveBeenCalledTimes(1)
+
+    await user.type(screen.getByLabelText('Email'), 'demo@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByText("Can't reach the server. Check your connection and try again.")
+
+    expect(screen.getByLabelText('Email')).toBeInTheDocument() // still on the email step
+    await waitFor(() => expect(getPasskeySession).toHaveBeenCalledTimes(2))
+  })
+
+  it('pastes a space-formatted code in full and auto-submits exactly once', async () => {
+    const verifyCode = vi.fn(async ({ code }: { email: string; code: string }) =>
+      code === CORRECT_CODE ? ok({ session: { userId: 'u2' } as Session }) : fail('invalid-code'),
+    )
+    const { user } = renderFlow({ adapter: createTestAdapter({ verifyCode }) })
+    await goToVerifyCode(user)
+
+    // Browsers clamp pasted text to maxlength BEFORE the input event; with a
+    // maxLength attribute this common OTP email format would lose its 6th digit.
+    const input = screen.getByLabelText('6-digit code')
+    await user.click(input)
+    await user.paste('123 456')
+
+    expect(input).toHaveValue('123456')
+    await screen.findByRole('heading', { name: "You're in" })
+    expect(verifyCode).toHaveBeenCalledTimes(1)
+  })
+
+  it('announces a field-owned submit error when focus is already in the field', async () => {
+    const { user, container } = renderFlow()
+    const region = statusRegion(container)
+    const email = screen.getByLabelText('Email')
+
+    // Enter inside the empty field: focus([aria-invalid]) is a no-op, so the
+    // error must be mirrored into the polite status region.
+    await user.click(email)
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(region).toHaveTextContent('Enter your email to continue.'))
+    expect(email).toHaveFocus()
+
+    // A REPEATED identical failure must still mutate the live region.
+    const firstNode = region.firstElementChild
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(region.firstElementChild).not.toBe(firstNode))
+    expect(region).toHaveTextContent('Enter your email to continue.')
+  })
+
+  it('renders a stray server invalid-email in the Alert on post-email steps', async () => {
+    // ADAPTERS.md directs adapters to return 'invalid-email' from signUp for
+    // server-side deliverability checks; no field renders it on this step.
+    const { user, container } = renderFlow({
+      adapter: createTestAdapter({ signUp: async () => fail('invalid-email') }),
+    })
+    await user.type(screen.getByLabelText('Email'), 'new@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('heading', { name: 'Create your account' })
+    await user.type(screen.getByLabelText('Create a password'), CORRECT_PASSWORD)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    const alert = container.querySelector('.auth-alert')!
+    await waitFor(() => {
+      expect(alert).toHaveAttribute('data-visible')
+      expect(alert).toHaveTextContent(
+        'Enter an email address in the format name@example.com.',
+      )
+    })
+  })
+
+  it('auto-submits a code entered while a resend is pending once it settles', async () => {
+    let resolveSend!: (result: Result<{ resendAfterSec?: number }>) => void
+    const verifyCode = vi.fn(async ({ code }: { email: string; code: string }) =>
+      code === CORRECT_CODE ? ok({ session: { userId: 'u2' } as Session }) : fail('invalid-code'),
+    )
+    const { user } = renderFlow({
+      adapter: createTestAdapter({
+        signUp: async () => ok({ requiresVerification: true as const, resendAfterSec: 0 }),
+        sendCode: () =>
+          new Promise<Result<{ resendAfterSec?: number }>>((resolve) => {
+            resolveSend = resolve
+          }),
+        verifyCode,
+      }),
+    })
+    await goToVerifyCode(user)
+
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+    // The code arrives while the resend request is still in flight.
+    await user.type(screen.getByLabelText('6-digit code'), CORRECT_CODE)
+    expect(verifyCode).not.toHaveBeenCalled()
+
+    resolveSend(ok({ resendAfterSec: 30 }))
+    await screen.findByRole('heading', { name: "You're in" })
+    expect(verifyCode).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps typed content visible in the exiting ghost panel during a transition', async () => {
+    const media = stubMatchMedia(true)
+    try {
+      const user = userEvent.setup()
+      const { rerender } = render(
+        <StepTransition stepKey="a" direction={1}>
+          <input aria-label="scratch" />
+        </StepTransition>,
+      )
+      // Uncontrolled: the typed value lives in the DOM node, so a ghost that
+      // REMOUNTS the outgoing step would visibly blank it mid-animation.
+      await user.type(screen.getByLabelText('scratch'), '123')
+
+      rerender(
+        <StepTransition stepKey="b" direction={1}>
+          <div>next</div>
+        </StepTransition>,
+      )
+      const ghostInput = document.querySelector<HTMLInputElement>('[data-exiting] input')
+      expect(ghostInput).not.toBeNull()
+      expect(ghostInput!.value).toBe('123')
+      await waitFor(() => expect(document.querySelector('[data-exiting]')).toBeNull())
+    } finally {
+      media.restore()
+    }
+  })
+
+  it('does not steal focus on initial mount under StrictMode with autofocusEmail={false}', () => {
+    render(
+      <StrictMode>
+        <AuthFlow adapter={createTestAdapter()} autofocusEmail={false} />
+      </StrictMode>,
+    )
+    // StrictMode's doubled mount effect must not defeat the initial-mount
+    // guard and fire onSettled → focusStep.
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('does not announce "New code sent" when editEmail supersedes an in-flight resend', async () => {
+    let resolveSend!: (result: Result<{ resendAfterSec?: number }>) => void
+    const { user, container } = renderFlow({
+      adapter: createTestAdapter({
+        signUp: async () => ok({ requiresVerification: true as const, resendAfterSec: 0 }),
+        sendCode: () =>
+          new Promise<Result<{ resendAfterSec?: number }>>((resolve) => {
+            resolveSend = resolve
+          }),
+      }),
+    })
+    await goToVerifyCode(user)
+
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+    // Abandon the step while the resend request is still in flight.
+    await user.click(
+      screen.getByRole('button', { name: 'Change email address: new@example.com' }),
+    )
+    await screen.findByRole('heading', { name: 'Sign in or create an account' })
+
+    resolveSend(fail('network'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(statusRegion(container).textContent).toBe('')
+  })
+
+  it('announces repeat resends even though the message text is identical', async () => {
+    const { user, container } = renderFlow({
+      adapter: createTestAdapter({
+        signUp: async () => ok({ requiresVerification: true as const, resendAfterSec: 0 }),
+        sendCode: async () => ok({ resendAfterSec: 0 }),
+      }),
+    })
+    await goToVerifyCode(user)
+    const region = statusRegion(container)
+
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+    await waitFor(() => expect(region).toHaveTextContent('New code sent to new@example.com'))
+    const firstNode = region.firstElementChild
+
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+    // The identical string must still produce a DOM mutation (node swap) —
+    // otherwise screen readers stay silent on the second send.
+    await waitFor(() => expect(region.firstElementChild).not.toBe(firstNode))
+    expect(region).toHaveTextContent('New code sent to new@example.com')
+  })
+
+  it('show/hide toggle keeps focus in the input and does not punish rules early', async () => {
+    const { user, container } = renderFlow()
+    await user.type(screen.getByLabelText('Email'), 'new@example.com')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('heading', { name: 'Create your account' })
+
+    const password = screen.getByLabelText('Create a password')
+    await user.type(password, 'abcd')
+    await user.click(screen.getByRole('button', { name: /Show password as plain text/ }))
+
+    expect(password).toHaveAttribute('type', 'text')
+    // No blur: focus (and caret) stay in the input, and the min-length rule
+    // stays neutral instead of flipping red mid-composition.
+    expect(password).toHaveFocus()
+    expect(container.querySelector('.auth-rule')).toHaveAttribute('data-state', 'neutral')
+  })
+
+  it('dismisses the typo suggestion via its labelled control', async () => {
+    const { user } = renderFlow()
+    const email = screen.getByLabelText('Email')
+
+    await user.type(email, 'someone@gmial.com')
+    await user.tab()
+    await screen.findByRole('button', { name: 'Did you mean someone@gmail.com?' })
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss suggestion' }))
+    expect(screen.queryByRole('button', { name: /Did you mean/ })).toBeNull()
+    expect(email).toHaveFocus()
+  })
+
+  it('refuses to link a non-http(s) ssoUrl and links an https one', async () => {
+    const renderSso = async (url: string) => {
+      const { user, container } = renderFlow({
+        adapter: createTestAdapter({
+          lookup: async () => ok({ status: 'sso' as const, url, provider: 'Okta' }),
+        }),
+      })
+      await user.type(screen.getByLabelText('Email'), 'someone@corp.example')
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+      await screen.findByRole('heading', { name: 'Single sign-on' })
+      return container.querySelector<HTMLAnchorElement>('[data-step="sso"] a.auth-button')!
+    }
+
+    // eslint-disable-next-line no-script-url
+    expect(await renderSso('javascript:alert(1)')).not.toHaveAttribute('href')
+    cleanup()
+    expect(await renderSso('https://sso.example.com/start')).toHaveAttribute(
+      'href',
+      'https://sso.example.com/start',
+    )
   })
 })

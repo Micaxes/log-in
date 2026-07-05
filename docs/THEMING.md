@@ -33,13 +33,13 @@ class inventory and never inline styles for themable values.
 |---|---|
 | `--auth-font-family` / `--auth-font-family-mono` | UI stack / code input (`.auth-code-input`) |
 | `--auth-font-size-base` | Body + inputs. **Keep ≥ 16px** — smaller triggers iOS focus-zoom |
-| `--auth-font-size-sm` / `--auth-font-size-lg` / `--auth-font-size-xl` | Hints & meta / context / headings |
-| `--auth-color-bg` / `--auth-color-surface` | Page backdrop / card surface |
+| `--auth-font-size-sm` / `--auth-font-size-lg` / `--auth-font-size-xl` | Hints, meta & context / reserved (defined but not consumed by the shipped CSS) / headings & code input |
+| `--auth-color-bg` / `--auth-color-surface` | Page backdrop — provided for the host's page wrapper (the shipped CSS never paints outside the card; apply it to your own container or skip it) / card & input surface |
 | `--auth-color-text` / `--auth-color-text-muted` | Primary / secondary text |
 | `--auth-color-primary` / `--auth-color-primary-contrast` / `--auth-color-primary-hover` | Brand action color, text on it, hover shade |
 | `--auth-color-border` / `--auth-color-border-focus` | Control borders, focused border |
 | `--auth-color-error` / `--auth-color-error-bg` | Error text/icon, alert background |
-| `--auth-color-success` / `--auth-color-warning` / `--auth-color-warning-bg` | Met rules & success icon / caps-lock & mid strength |
+| `--auth-color-success` / `--auth-color-warning` / `--auth-color-warning-bg` | Met rules & success icon / caps-lock text & mid-strength segments / reserved (defined but not consumed by the shipped CSS) |
 | `--auth-radius-card` / `--auth-radius-control` | Card corners / inputs & buttons |
 | `--auth-space` | 4px base unit; all spacing is `calc()` multiples |
 | `--auth-card-max-width` / `--auth-card-padding` | Card geometry (default 400px) |
@@ -58,43 +58,46 @@ are the contract):
 
 ```diff
  :root {
--  --auth-font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-+  --auth-font-family: 'Sora', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+-  --auth-font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
++  --auth-font-family: "Sora", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
--  --auth-color-primary: #0a0a0a;
--  --auth-color-primary-hover: #262626;
+-  --auth-color-primary: var(--auth-gray-950);
+-  --auth-color-primary-hover: var(--auth-gray-800);
 +  --auth-color-primary: #0f766e;
 +  --auth-color-primary-hover: #115e59;
-   --auth-color-primary-contrast: #ffffff;   /* unchanged: white on teal-700 keeps ≥4.5:1 */
+   --auth-color-primary-contrast: var(--auth-white);  /* unchanged: white on teal-700 keeps ≥4.5:1 */
 
--  --auth-color-border-focus: #0a0a0a;
+-  --auth-color-border-focus: var(--auth-gray-950);
 +  --auth-color-border-focus: #0f766e;
 
 -  --auth-radius-card: 12px;
 -  --auth-radius-control: 8px;
 +  --auth-radius-card: 20px;
 +  --auth-radius-control: 12px;
-
--  --auth-focus-ring: 0 0 0 3px color-mix(in srgb, #0a0a0a 25%, transparent);
-+  --auth-focus-ring: 0 0 0 3px color-mix(in srgb, #0f766e 30%, transparent);
  }
 
  @media (prefers-color-scheme: dark) {
    :root:not([data-theme="light"]) {
--    --auth-color-primary: #fafafa;
--    --auth-color-primary-hover: #e5e5e5;
--    --auth-color-primary-contrast: #0a0a0a;
+-    --auth-color-primary: var(--auth-gray-50);
+-    --auth-color-primary-hover: var(--auth-gray-200);
+-    --auth-color-primary-contrast: var(--auth-gray-950);
 +    --auth-color-primary: #2dd4bf;          /* lighter teal reads on dark surfaces */
 +    --auth-color-primary-hover: #5eead4;
 +    --auth-color-primary-contrast: #042f2e; /* near-black teal text on the light button */
--    --auth-focus-ring: 0 0 0 3px color-mix(in srgb, #fafafa 25%, transparent);
-+    --auth-focus-ring: 0 0 0 3px color-mix(in srgb, #2dd4bf 35%, transparent);
+
+-    --auth-color-border-focus: var(--auth-gray-50);
++    --auth-color-border-focus: #2dd4bf;
    }
  }
 ```
 
 Apply the same dark-value edits inside the `:root[data-theme="dark"]` block —
 it repeats the dark palette for the forced-dark case (see §3).
+
+No focus-ring edit is needed: `--auth-focus-ring` is defined once on `:root`
+in terms of `--auth-color-surface` and `--auth-color-border-focus`, so it
+re-tints automatically in both themes when you re-point
+`--auth-color-border-focus` as above.
 
 That's the whole restyle. No component, no `auth.css`, no React changes.
 Before shipping, run the checklist in §8.
@@ -148,33 +151,49 @@ change, which is why the toggle is instant and complete.
 If your app already has a shadcn-style theme (`--primary`, `--background`,
 `--radius`, …), you don't want to hand-pick hexes — you want the auth card to
 inherit your theme automatically. `tokens.css` ships a **commented-out bridge
-block** for exactly this. Uncomment it (and delete the literal values it
-replaces). The mapping:
+block** for exactly this. Enabling it is two edits in `tokens.css`:
+
+1. Uncomment the bridge block (and delete the literal light-theme values it
+   replaces).
+2. **Delete (or comment out) the template's two dark-theme blocks** —
+   `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }`
+   and `:root[data-theme="dark"] { … }`. Their selectors have specificity
+   (0,2,0) and beat the bridge's plain `:root` (0,1,0), so if they stay, dark
+   mode resets the bridged tokens back to the template's default zinc palette
+   and your shadcn theme is ignored. Once they're gone, dark mode is owned
+   entirely by your host theme's own variable flipping.
+
+The mapping (verbatim from the block in `tokens.css`):
 
 ```css
-/* shadcn bridge — uncomment when your app defines shadcn theme variables. */
 :root {
   --auth-color-bg: var(--background);
   --auth-color-surface: var(--card);
   --auth-color-text: var(--card-foreground);
   --auth-color-text-muted: var(--muted-foreground);
+
   --auth-color-primary: var(--primary);
   --auth-color-primary-contrast: var(--primary-foreground);
+  --auth-color-primary-hover:
+    color-mix(in srgb, var(--primary) 88%, var(--primary-foreground));
+
   --auth-color-border: var(--border);
   --auth-color-border-focus: var(--ring);
+
   --auth-color-error: var(--destructive);
+  --auth-color-error-bg: color-mix(in srgb, var(--destructive) 10%, var(--card));
+
   --auth-radius-card: var(--radius);
   --auth-radius-control: calc(var(--radius) - 2px);
-  --auth-focus-ring: 0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
+  --auth-focus-ring: 0 0 0 2px var(--card), 0 0 0 4px var(--ring);
 }
 ```
 
 Because custom properties resolve at *computed-value* time, CSS import order
 doesn't matter for the bridge — the auth card re-themes live when your app's
-`--primary` changes (including your app's own `.dark` handling: if your
-shadcn variables already flip in dark mode, the bridged `--auth-*` tokens flip
-with them, and you can delete the template's own dark blocks for the bridged
-tokens to avoid double-management).
+`--primary` changes. With the template's dark blocks removed (step 2 above),
+your app's own `.dark` handling carries through too: when your shadcn
+variables flip in dark mode, the bridged `--auth-*` tokens flip with them.
 
 **Tailwind v4 hosts.** shadcn on Tailwind v4 defines its theme with CSS
 variables plus an `@theme inline` mapping. The auth template slots in as two
@@ -184,7 +203,7 @@ carries all structure:
 ```css
 /* app/globals.css */
 @import "tailwindcss";
-@import "./auth/tokens.css";   /* bridge block uncommented */
+@import "./auth/tokens.css";   /* bridge uncommented, dark blocks removed */
 @import "./auth/auth.css";
 
 :root {

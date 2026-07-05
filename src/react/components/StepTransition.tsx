@@ -21,7 +21,11 @@ interface ExitingPanel {
   direction: 1 | -1
 }
 
-/** Matches the incoming-panel duration (--auth-duration-in). */
+/**
+ * Fallback duration when the computed style is unavailable (e.g. jsdom
+ * returns "0s"); otherwise the cleanup delay is resolved at transition time
+ * from the themable --auth-duration-in token.
+ */
 const TRANSITION_MS = 250
 
 /**
@@ -72,12 +76,13 @@ export function StepTransition({ stepKey, direction, onSettled, children }: Step
   }
   lastChildrenRef.current = children
 
-  const isInitialMount = useRef(true)
+  // StrictMode-safe guard: a consumed boolean flag is defeated by StrictMode's
+  // doubled mount effect (refs persist across the simulated remount), so gate
+  // on whether displayedKey actually changed since the last settled run.
+  const settledKeyRef = useRef(displayedKey)
   useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false
-      return
-    }
+    if (settledKeyRef.current === displayedKey) return
+    settledKeyRef.current = displayedKey
 
     const container = containerRef.current
     const entering = currentPanelRef.current
@@ -102,48 +107,82 @@ export function StepTransition({ stepKey, direction, onSettled, children }: Step
     container.style.height = `${toHeight}px`
 
     // Settle focus once the transition is underway (rAF), not after it ends —
-    // making the user wait 250ms before they can type would tax every step.
+    // making the user wait the full duration before they can type would tax
+    // every step.
     const raf =
       typeof requestAnimationFrame === 'function'
         ? requestAnimationFrame
         : (cb: () => void) => window.setTimeout(cb, 16)
     raf(() => onSettledRef.current?.())
 
-    const timer = window.setTimeout(() => {
+    // Cleanup is scheduled from the RESOLVED duration so a host retheming
+    // --auth-duration-in (tokens.css is the documented variation point)
+    // doesn't get the exiting panel yanked out mid-animation. getComputedStyle
+    // reports seconds ("0.25s").
+    const computed = parseFloat(getComputedStyle(container).transitionDuration) * 1000
+    const durationMs = Number.isFinite(computed) && computed > 0 ? computed : TRANSITION_MS
+
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      container.removeEventListener('transitionend', onEnd)
+      window.clearTimeout(timer)
       container.style.overflow = ''
       container.style.transition = ''
       container.style.height = ''
       setExiting(null)
-    }, TRANSITION_MS)
-    return () => window.clearTimeout(timer)
+    }
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === container && event.propertyName === 'height') finish()
+    }
+    container.addEventListener('transitionend', onEnd)
+    // The timer stays authoritative, not just a safety net: when fromHeight
+    // equals toHeight the height transition never runs, so transitionend
+    // never fires (also missed in background tabs). Small buffer so
+    // transitionend normally wins.
+    const timer = window.setTimeout(finish, durationMs + 50)
+    return () => {
+      container.removeEventListener('transitionend', onEnd)
+      window.clearTimeout(timer)
+    }
     // displayedKey is the one true "a swap was committed" signal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedKey])
 
+  // Both panels render in ONE keyed array: on a step change the old current
+  // panel's fiber MOVES into the ghost slot (matched by key) instead of
+  // remounting, so typed values, component state, and running timers survive
+  // the exit animation — and because exiting.node is reference-equal to the
+  // last committed children element, React bails out of re-rendering the
+  // frozen subtree. Mount effects never re-run inside the inert ghost.
   return (
     <div className="auth-transition" ref={containerRef} style={{ position: 'relative' }}>
-      {exiting && (
+      {[
+        exiting ? (
+          <div
+            key={exiting.key}
+            ref={exitingPanelRef}
+            className="auth-transition-panel"
+            data-exiting={exiting.direction}
+            aria-hidden="true"
+            inert
+            // Absolute positioning is what lets the incoming panel take over
+            // the layout while the old one fades out in place.
+            style={{ position: 'absolute', top: 0, left: 0, width: '100%' }}
+          >
+            {exiting.node}
+          </div>
+        ) : null,
         <div
-          ref={exitingPanelRef}
+          key={displayedKey}
+          ref={currentPanelRef}
           className="auth-transition-panel"
-          data-exiting={exiting.direction}
-          aria-hidden="true"
-          inert
-          // Absolute positioning is what lets the incoming panel take over
-          // the layout while the old one fades out in place.
-          style={{ position: 'absolute', top: 0, left: 0, width: '100%' }}
+          data-entering={exiting ? exiting.direction : undefined}
         >
-          {exiting.node}
-        </div>
-      )}
-      <div
-        key={displayedKey}
-        ref={currentPanelRef}
-        className="auth-transition-panel"
-        data-entering={exiting ? exiting.direction : undefined}
-      >
-        {children}
-      </div>
+          {children}
+        </div>,
+      ]}
     </div>
   )
 }

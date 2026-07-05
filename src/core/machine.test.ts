@@ -366,6 +366,42 @@ describe('createAuthFlow', () => {
       expect(flow.getState().step).toBe('success')
     })
 
+    it('lets the same code be retried after a network failure (no rejection was issued)', async () => {
+      const onSuccess = vi.fn()
+      const verifyCode = vi
+        .fn<NonNullable<AuthAdapter['verifyCode']>>()
+        .mockResolvedValueOnce({ ok: false, error: { code: 'network' } })
+        .mockResolvedValueOnce(ok({ session: SESSION }))
+      const flow = await flowOnVerify(makeAdapter({ verifyCode }), { onSuccess })
+
+      await flow.submitCode('123456')
+      expect(flow.getState()).toMatchObject({ step: 'verifyCode', error: { code: 'network' } })
+
+      // The server never judged the code, so an identical retry must reach
+      // the adapter instead of being suppressed as a rejected value.
+      await flow.submitCode('123456')
+      expect(verifyCode).toHaveBeenCalledTimes(2)
+      expect(flow.getState().step).toBe('success')
+      expect(onSuccess).toHaveBeenCalledTimes(1)
+    })
+
+    it('lets the same code be retried after a rate-limited failure', async () => {
+      const onSuccess = vi.fn()
+      const verifyCode = vi
+        .fn<NonNullable<AuthAdapter['verifyCode']>>()
+        .mockResolvedValueOnce({ ok: false, error: { code: 'rate-limited', retryAfterSec: 1 } })
+        .mockResolvedValueOnce(ok({ session: SESSION }))
+      const flow = await flowOnVerify(makeAdapter({ verifyCode }), { onSuccess })
+
+      await flow.submitCode('123456')
+      expect(flow.getState()).toMatchObject({ step: 'verifyCode', error: { code: 'rate-limited' } })
+
+      await flow.submitCode('123456')
+      expect(verifyCode).toHaveBeenCalledTimes(2)
+      expect(flow.getState().step).toBe('success')
+      expect(onSuccess).toHaveBeenCalledTimes(1)
+    })
+
     it('resendCode clears the rejected-code memory', async () => {
       const verifyCode = vi
         .fn<NonNullable<AuthAdapter['verifyCode']>>()

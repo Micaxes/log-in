@@ -295,7 +295,7 @@ character class; repeated runs (`aaaa`); straight sequences (`1234`, `abcd`,
 `qwerty`/`asdf` keyboard rows). Score 4 requires length ≥ 12, no penalties, and
 ≥ 2 character classes OR length ≥ 16. Score gates nothing by itself —
 `meetsPolicy` (minLength/maxLength/custom) is the only submit gate.
-THEMING/ADAPTERS docs show the 5-line lazy zxcvbn swap via `assessStrength`.
+THEMING.md §7 shows the 5-line lazy zxcvbn swap via `assessStrength`.
 
 ## 7. Core: `src/core/copy.ts`
 
@@ -330,7 +330,7 @@ verifyContext:     (email) => `We emailed a code to ${email}.`
 codeLabel:         "6-digit code"
 verify:            "Verify code"
 resend:            "Resend code"
-resendIn:          (sec) => `Resend code in 0:${String(sec).padStart(2,'0')}`
+resendIn:          (sec) => `Resend code in ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`
 codeSent:          (email) => `New code sent to ${email}`
 spamHint:          "Don't see it? Check your spam folder."
 forgotHeading:     "Reset your password"
@@ -345,6 +345,7 @@ continueWithSso:   "Continue with SSO"
 successHeading:    "You're in"
 successContext:    "Redirecting…"
 editEmail:         (email) => `Change email address: ${email}`   (aria-label)
+dismissSuggestion: "Dismiss suggestion"      (aria-label for the suggestion's × button)
 showPassword:      "Show password as plain text. Warning: this will display your password on the screen."
 hidePassword:      "Hide password"
 capsLockOn:        "Caps Lock is on."
@@ -429,8 +430,11 @@ field. Last-used provider badge read from `localStorage['auth:last-method']`
 (guard access in try/catch; set it on OAuth click and on password/code success).
 
 Passkeys: on email-step mount, if `getPasskeySession` provided, invoke with an
-`AbortController.signal`; abort on unmount and before submitting the form;
-resolve → `flow.completeExternally(session)`; swallow abort errors.
+`AbortController.signal`; abort on unmount and before submitting the form; if
+the submit settles while still on the email step (validation error or failed
+lookup), re-invoke `getPasskeySession` with a fresh signal — otherwise one
+mis-submit would kill the conditional-mediation request for the rest of the
+step; resolve → `flow.completeExternally(session)`; swallow abort errors.
 
 ### Steps (each receives `{ state, flow, copy, ... }` props; all exported)
 
@@ -444,7 +448,8 @@ resolve → `flow.completeExternally(session)`; swallow abort errors.
   and switch that field to live revalidation (error clears the keystroke it's
   fixed); empty error only on submit. Typo suggestion on blur/submit: button
   `.auth-suggestion` (`role="status"` container) — click replaces value,
-  refocuses input, never auto-submits, dismissible (×). SubmitButton `continue`.
+  refocuses input, never auto-submits, dismissible (× button,
+  aria-label `copy.dismissSuggestion`). SubmitButton `continue`.
 - **SignInStep**: EmailPill + `.auth-context` text `signInContext(email)`.
   `<h2 class="auth-title" tabIndex={-1}>` `signInHeading`. PasswordField
   `name="password" id="auth-password" autoComplete="current-password" required`,
@@ -512,11 +517,14 @@ submit, focus the first invalid input. Never move focus while `pending`.
   no-preference` (fallback: static "…" opacity pulse none — just static glyph).
 - **CodeInput**: ONE input (never six boxes): `type="text"
   inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*"
-  maxLength={6} name="code" id="auth-code"`, class `.auth-code-input`
-  (monospace, letter-spaced). Sanitize on input: `value.replace(/\D/g,'')
-  .slice(0,6)` (handles paste). On reaching 6: `form.requestSubmit()` once —
-  machine ignores a repeat of the last rejected value; on rejection the step
-  clears the input and refocuses it.
+  name="code" id="auth-code"`, class `.auth-code-input`
+  (monospace, letter-spaced). **No `maxLength` attribute** — browsers clamp
+  pasted text to maxlength *before* the input event fires, truncating
+  formatted codes like `"123 456"` to five digits after sanitization
+  (deviation §14.7). Sanitize on input: `value.replace(/\D/g,'')
+  .slice(0,6)` (handles paste; the `.slice(0, 6)` is the length cap). On
+  reaching 6: `form.requestSubmit()` once — machine ignores a repeat of the
+  last rejected value; on rejection the step clears the input and refocuses it.
 - **EmailPill**: `<button type="button" class="auth-email-pill"
   aria-label={copy.editEmail(email)}>{email}<chevron/></button>` →
   `flow.editEmail()`. Ellipsis-truncates.
@@ -569,7 +577,7 @@ adoption. Token inventory:
 --auth-card-max-width (400px) / --auth-card-padding
 --auth-shadow-card
 --auth-control-height (44px)
---auth-focus-ring (e.g. 0 0 0 3px color-mix(in srgb, <primary> 25%, transparent))
+--auth-focus-ring (two-part ring for 3:1 non-text contrast: 0 0 0 2px <surface>, 0 0 0 4px <border-focus>)
 --auth-duration-out (150ms) / --auth-duration-in (250ms) / --auth-duration-micro (120ms)
 --auth-ease-out (cubic-bezier(0.2,0,0,1)) / --auth-ease-in (cubic-bezier(0.4,0,1,1))
 ```
@@ -727,3 +735,10 @@ numbered protocols, exact paths, checklists over prose. README ≤ ~150 lines.
    host routers (Next/React Router) own history in real apps.
 6. **No shadcn registry.json in v1** — plain copy-in is the distribution;
    registry packaging listed as a future enhancement in ARCHITECTURE.md.
+7. **No `maxlength` on the OTP input** (brief: `maxlength="6"` in the
+   attribute stack). Native maxlength clamps pasted text *before* the input
+   event fires, so a space-formatted code (`"123 456"` — a common OTP email
+   rendering) loses its sixth digit after sanitization and never auto-submits,
+   conflicting with the brief's own SC 3.3.8 "OTP codes fully pastable"
+   requirement. The input's sanitizer (`replace(/\D/g,'').slice(0,6)`)
+   enforces the 6-digit cap after stripping non-digits instead (§8 CodeInput).

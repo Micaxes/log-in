@@ -72,6 +72,8 @@ export interface AuthCopy {
   successContext: string
   /** aria-label for the email pill. */
   editEmail: (email: string) => string
+  /** aria-label for the suggestion dismiss button. */
+  dismissSuggestion: string
   showPassword: string
   hidePassword: string
   capsLockOn: string
@@ -119,7 +121,7 @@ export const defaultCopy: AuthCopy = {
   codeLabel: '6-digit code',
   verify: 'Verify code',
   resend: 'Resend code',
-  resendIn: (sec) => `Resend code in 0:${String(sec).padStart(2, '0')}`,
+  resendIn: (sec) => `Resend code in ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`,
   codeSent: (email) => `New code sent to ${email}`,
   spamHint: "Don't see it? Check your spam folder.",
   forgotHeading: 'Reset your password',
@@ -136,6 +138,7 @@ export const defaultCopy: AuthCopy = {
   successHeading: "You're in",
   successContext: 'Redirecting…',
   editEmail: (email) => `Change email address: ${email}`,
+  dismissSuggestion: 'Dismiss suggestion',
   showPassword: 'Show password as plain text. Warning: this will display your password on the screen.',
   hidePassword: 'Hide password',
   capsLockOn: 'Caps Lock is on.',
@@ -149,9 +152,11 @@ export const defaultCopy: AuthCopy = {
     'invalid-code': "That code didn't work. Check the code or resend.",
     'expired-code': 'That code has expired. Request a new one.',
     'rate-limited': (sec) =>
-      sec
-        ? `Too many attempts. Try again in ${formatDuration(sec)}.`
-        : 'Too many attempts. Try again in a few minutes, or reset your password.',
+      sec === 0
+        ? 'You can try again now.'
+        : sec
+          ? `Too many attempts. Try again in ${formatDuration(sec)}.`
+          : 'Too many attempts. Try again in a few minutes, or reset your password.',
     'signup-disabled': 'Sign-ups are currently closed.',
     network: "Can't reach the server. Check your connection and try again.",
     unknown: 'Something went wrong on our end. Please try again.',

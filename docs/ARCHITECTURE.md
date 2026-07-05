@@ -241,7 +241,9 @@ Two adjacent guards complete the picture:
 
 The core and styles are the reusable 80%. A port keeps `src/core/`,
 `src/adapters/`, and `src/styles/` byte-for-byte and rebuilds only the
-component layer.
+component layer. (This section is about rebuilding the UI in another
+framework — to reuse the shipped *React* UI in a host app, the canonical
+file set and test-rig setup are AGENTS.md §4 step 0.)
 
 Protocol:
 

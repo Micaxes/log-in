@@ -20,7 +20,10 @@ export function EmailPill({ email, copy, onEdit }: EmailPillProps) {
       aria-label={copy.editEmail(email)}
       onClick={onEdit}
     >
-      {email}
+      {/* The span owns ellipsis truncation (see .auth-email-pill > span) so
+          the pill itself needs no overflow:hidden — which would clip the
+          ::after hit-area extension and the chevron on long addresses. */}
+      <span>{email}</span>
       <svg
         width="16"
         height="16"

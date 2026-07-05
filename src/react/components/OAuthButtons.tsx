@@ -26,8 +26,12 @@ export function OAuthButtons({ providers, copy, lastMethod, onSelect }: OAuthBut
           data-variant="secondary"
           onClick={() => onSelect(provider.id)}
         >
-          {provider.icon}
-          {provider.label}
+          {/* Wrapper makes icon+label a shrinkable flex item so the badge
+              gets in-flow space instead of overlaying the centered label. */}
+          <span className="auth-button-label">
+            {provider.icon}
+            {provider.label}
+          </span>
           {lastMethod === provider.id && (
             <span className="auth-badge">{copy.lastUsed}</span>
           )}

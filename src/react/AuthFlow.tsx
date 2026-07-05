@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import type { AuthFlowConfig, Session } from '../core'
 import { useAuthFlow } from './useAuthFlow'
@@ -119,8 +119,25 @@ export function AuthFlow(props: AuthFlowProps) {
   const capturedPasswordRef = useRef('')
   const passkeyAbortRef = useRef<AbortController | null>(null)
 
-  const [lastMethod] = useState(readLastMethod)
-  const [announcement, setAnnouncement] = useState('')
+  const [lastMethod, setLastMethod] = useState<string | null>(null)
+  // Announcements carry a nonce so a REPEATED identical message (second
+  // resend to the same address, Enter pressed twice on the same empty field)
+  // still mutates the live region — an unchanged string is a React bail-out
+  // and screen readers would stay silent.
+  const [announcement, setAnnouncement] = useState({ text: '', nonce: 0 })
+  const announce = useCallback(
+    (text: string) => setAnnouncement((prev) => ({ text, nonce: prev.nonce + 1 })),
+    [],
+  )
+  // Re-arm counter for passkey conditional mediation (see the effect below).
+  const [passkeyGeneration, setPasskeyGeneration] = useState(0)
+
+  // localStorage is read post-mount, not in the useState initializer: a
+  // render-scope read makes SSR HTML (no badge) disagree with the hydration
+  // pass (badge) for returning OAuth users — a guaranteed hydration mismatch.
+  useEffect(() => {
+    setLastMethod(readLastMethod())
+  }, [])
 
   // The sign-up branch never sees the pre-captured password.
   useEffect(() => {
@@ -130,12 +147,16 @@ export function AuthFlow(props: AuthFlowProps) {
   // Async-events-only status region content; stale announcements don't
   // survive a step change.
   useEffect(() => {
-    setAnnouncement('')
+    setAnnouncement((prev) => (prev.text ? { text: '', nonce: prev.nonce + 1 } : prev))
   }, [state.step])
 
   // Passkey conditional UI: pending request while the email step is up,
   // aborted on step exit/unmount and before form submit (a modal WebAuthn
-  // call elsewhere would otherwise collide with it).
+  // call elsewhere would otherwise collide with it). If a submit settles
+  // WITHOUT leaving the email step (validation error, failed lookup),
+  // handleSubmit bumps passkeyGeneration so the aborted request is
+  // re-created — otherwise one mis-submit would kill passkey autofill for
+  // the rest of the step.
   useEffect(() => {
     const getPasskeySession = propsRef.current.getPasskeySession
     if (state.step !== 'email' || !getPasskeySession) return
@@ -155,7 +176,7 @@ export function AuthFlow(props: AuthFlowProps) {
       controller.abort()
       passkeyAbortRef.current = null
     }
-  }, [state.step, flow])
+  }, [state.step, flow, passkeyGeneration])
 
   // Focus the success heading; every earlier step is focused via
   // StepTransition's onSettled, but success renders outside the transition.
@@ -166,14 +187,32 @@ export function AuthFlow(props: AuthFlowProps) {
 
   // Failed submit → focus the first invalid input (its label + error
   // announce via aria-describedby). Scoped away from any exiting panel.
+  // When focus is ALREADY in the invalid field (Enter pressed inside it),
+  // focus() is a no-op and aria-describedby is never re-read, so the
+  // field-owned error text is mirrored into the polite status region —
+  // otherwise the submit is silent for screen-reader users. Step-level
+  // errors need no mirroring: the Alert's role="status" announces them.
   useEffect(() => {
     if (!state.error || state.pending) return
-    rootRef.current
-      ?.querySelector<HTMLElement>(
-        '.auth-transition-panel:not([data-exiting]) [aria-invalid="true"]',
-      )
-      ?.focus()
-  }, [state.error, state.pending])
+    const invalid = rootRef.current?.querySelector<HTMLElement>(
+      '.auth-transition-panel:not([data-exiting]) [aria-invalid="true"]',
+    )
+    if (!invalid) return
+    if (invalid !== document.activeElement) {
+      invalid.focus()
+      return
+    }
+    const { code, detail } = state.error
+    const fieldOwnedText =
+      code === 'invalid-email'
+        ? detail === 'empty'
+          ? copy.errors['invalid-email-empty']
+          : copy.errors['invalid-email']
+        : code === 'weak-password'
+          ? copy.errors['weak-password']
+          : null
+    if (fieldOwnedText) announce(fieldOwnedText)
+  }, [state.error, state.pending, copy, announce])
 
   const focusStep = () => {
     // Focus moves on step change only when nothing is in flight.
@@ -212,7 +251,12 @@ export function AuthFlow(props: AuthFlowProps) {
         // current-password input seeds the sign-in step.
         capturedPasswordRef.current = precaptureRef.current?.value ?? ''
         lastMethodRef.current = null
-        void flow.submitEmail(field('email'))
+        void flow.submitEmail(field('email')).then(() => {
+          // Submit failed while staying on the email step (validation error
+          // or lookup failure): re-arm passkey conditional UI, which the
+          // pre-submit abort tore down.
+          if (flow.getState().step === 'email') setPasskeyGeneration((n) => n + 1)
+        })
         break
       }
       case 'signIn': {
@@ -291,13 +335,18 @@ export function AuthFlow(props: AuthFlowProps) {
           />
         )
       case 'verifyCode':
-        return <VerifyCodeStep state={state} flow={flow} copy={copy} announce={setAnnouncement} />
+        return <VerifyCodeStep state={state} flow={flow} copy={copy} announce={announce} />
       case 'forgotPassword':
         return <ForgotPasswordStep state={state} flow={flow} copy={copy} />
       case 'resetSent':
         return <ResetSentStep state={state} flow={flow} copy={copy} />
-      case 'sso':
+      case 'sso': {
         // SSO interstitial (inline: it is a hand-off, not an input step).
+        // Defense in depth: only link http(s). React 19 blocks javascript:
+        // hrefs, but this is copy-in source and React 18 hosts render them
+        // verbatim; an href-less anchor is the correct inert degraded state.
+        const safeSsoUrl =
+          state.ssoUrl && /^https?:\/\//i.test(state.ssoUrl) ? state.ssoUrl : undefined
         return (
           <div className="auth-step" data-step="sso">
             <h2 className="auth-title" tabIndex={-1}>
@@ -305,15 +354,12 @@ export function AuthFlow(props: AuthFlowProps) {
             </h2>
             <EmailPill email={state.email} copy={copy} onEdit={() => flow.editEmail()} />
             <p className="auth-context">{copy.ssoContext(state.ssoProvider)}</p>
-            <a
-              className="auth-button"
-              data-variant="primary"
-              href={state.ssoUrl ?? undefined}
-            >
+            <a className="auth-button" data-variant="primary" href={safeSsoUrl}>
               {copy.continueWithSso}
             </a>
           </div>
         )
+      }
       case 'success':
         return null // rendered outside the form, below
     }
@@ -351,7 +397,7 @@ export function AuthFlow(props: AuthFlowProps) {
               className="auth-visually-hidden"
             />
           )}
-          <Alert error={state.error} copy={copy} />
+          <Alert error={state.error} copy={copy} step={state.step} />
           <StepTransition stepKey={state.step} direction={state.direction} onSettled={focusStep}>
             {renderStep()}
           </StepTransition>
@@ -360,7 +406,13 @@ export function AuthFlow(props: AuthFlowProps) {
         <SuccessStep copy={copy} />
       )}
       <div className="auth-visually-hidden" role="status" aria-live="polite">
-        {state.step === 'email' && state.pending ? copy.checking : announcement}
+        {state.step === 'email' && state.pending ? (
+          copy.checking
+        ) : (
+          // Keyed on the nonce: a repeat announcement replaces the node, a
+          // DOM mutation screen readers re-announce even for identical text.
+          <span key={announcement.nonce}>{announcement.text}</span>
+        )}
       </div>
       {footer && <div className="auth-footer">{footer}</div>}
     </div>

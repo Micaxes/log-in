@@ -148,6 +148,7 @@ export function SignUpStep({
         name="new-password"
         id="auth-new-password"
         autoComplete="new-password"
+        enterKeyHint="go"
         required
         error={submitPunished ? copy.errors['weak-password'] : null}
         describedByExtra={`${contextId} ${rulesId}`}

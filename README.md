@@ -25,7 +25,7 @@ The user types one email address and the system routes them — password sign-in
 
 - **Password-manager-grade DOM.** One persistent `<form>` across every step (never remounted), a visually-hidden readonly `username` input on post-email steps (clip-path hiding, not `display:none` — managers won't fill invisible fields otherwise), and exact autocomplete stacks: `username webauthn`, `current-password`, `new-password`, `one-time-code`. Managers save and fill *both* fields of a two-step flow.
 - **Autofill pre-capture.** A hidden `current-password` input on the email step catches what a manager fills at page load, so the sign-in step appears already filled.
-- **Passkey slot.** Pass `getPasskeySession` and passkeys surface in the email field's autofill dropdown (WebAuthn conditional mediation); abort-on-unmount and abort-before-submit are handled for you.
+- **Passkey slot.** Pass `getPasskeySession` and passkeys surface in the email field's autofill dropdown (WebAuthn conditional mediation); abort-on-unmount and abort-before-submit are handled for you, and the request restarts with a fresh signal if a submit fails while the email step stays put.
 - **Enumeration is a decision, not an accident.** Default is visible routing (the Google/Slack UX). Return `methods: ['otp']` for everyone from your adapter and the same machine runs the enumeration-safe code-first flow. `invalid-credentials` and reset-sent copy are existence-neutral either way; the server-side checklist lives in `docs/ADAPTERS.md`.
 - **WCAG 2.2 throughout.** Paste never blocked (SC 3.3.8), 44px targets (SC 2.5.8), focus moves on step change, errors wired via `aria-describedby` with a correct `aria-invalid` lifecycle, submit buttons never `disabled`, one polite status region for async events only.
 - **Motion is opt-in.** Base CSS is motionless; every animation — step slides, spinner, error shake — lives inside `@media (prefers-reduced-motion: no-preference)`.
@@ -53,7 +53,9 @@ Try these against the mock adapter:
 
 ## Use it in your project (30 seconds)
 
-1. Copy `src/core/`, `src/react/`, and `src/styles/` into your codebase.
+1. Copy `src/core/`, `src/react/`, `src/styles/`, plus `src/adapters/contract.ts` and
+   `src/test-setup.ts` (the verification harness — test-rig setup in AGENTS.md §4 step 0).
+   Requires React 19+ (React 18 needs a small `inert` workaround — see AGENTS.md).
 2. Implement the `AuthAdapter` interface against your backend (`docs/ADAPTERS.md`).
 3. Mount it on your auth route:
 
@@ -64,6 +66,10 @@ Try these against the mock adapter:
 
    <AuthFlow adapter={yourAdapter} onSuccess={(session) => {/* redirect */}} />
    ```
+
+   In a React Server Components host (Next.js app router), render it from a module marked
+   `'use client'` and define the function props there — they can't cross a server→client
+   boundary (AGENTS.md §4.4).
 
 4. Re-theme by editing `src/styles/tokens.css` — nothing else.
 

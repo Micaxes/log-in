@@ -262,7 +262,13 @@ export function createAuthFlow(config: AuthFlowConfig): AuthFlow {
     const result = await guarded(mySeq, () => adapter.verifyCode!({ email: state.email, code }))
     if (result === null) return
     if (!result.ok) {
-      lastRejectedCode = code
+      // Arm the auto-submit repeat suppression only when the server actually
+      // rejected this code. Transient failures (network, rate-limited, unknown)
+      // never judged the code, and their copy tells the user to try again —
+      // that retry must reach the adapter.
+      if (result.error.code === 'invalid-code' || result.error.code === 'expired-code') {
+        lastRejectedCode = code
+      }
       set({ pending: false, error: result.error })
       return
     }

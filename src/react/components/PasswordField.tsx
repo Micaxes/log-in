@@ -80,6 +80,11 @@ export function PasswordField({
             className="auth-suffix-button"
             aria-pressed={revealed}
             aria-label={revealed ? copy.hidePassword : copy.showPassword}
+            // Prevent the mousedown default (focus moves to the button):
+            // the input keeps focus and caret, and no blur fires — a blur
+            // here would prematurely "punish" the sign-up rule list.
+            // Keyboard activation (Tab + Enter) is unaffected.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setRevealed((v) => !v)}
           >
             {revealed ? EyeOffIcon : EyeIcon}

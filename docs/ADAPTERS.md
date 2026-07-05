@@ -399,7 +399,8 @@ declare function findUser(email: string): Promise<{
 declare function findSsoConnection(domain: string): Promise<{ url: string; provider?: string } | null>
 declare function createUser(email: string, passwordHash: string): Promise<{ id: string }>
 declare function createSession(res: Response, userId: string): Promise<Record<string, unknown>>
-/** Stores only a hash of the code; 10-minute expiry; queues the email and returns immediately. */
+/** Generates the code with a CSPRNG (crypto.randomInt — §7.9); stores only a hash of the
+ *  code; 10-minute expiry; queues the email and returns immediately. */
 declare function issueOtp(email: string): Promise<void>
 /** Constant-time compare; ≤5 attempts per challenge; honors the 2 most recent unexpired codes. */
 declare function checkOtp(email: string, code: string): Promise<
@@ -464,13 +465,18 @@ auth.post('/auth/signup', rateLimit('send'), async (req, res) => {
     return
   }
   const data = await floored((async () => {
+    // Hash unconditionally so both branches do identical heavy work (§7.2):
+    // the 200ms floor only masks work that finishes inside it, and a
+    // production argon2id hash alone can exceed it.
+    const passwordHash = await argon2.hash(password)
     const existing = await findUser(email)
     if (existing) {
-      // Existence-neutral: same response as a fresh sign-up. The *email*
-      // differs — the real owner gets "you already have an account".
+      // Existence-neutral in shape *and* timing: same response as a fresh
+      // sign-up. The *email* differs — the real owner gets "you already
+      // have an account".
       await queueEmail('already-registered', email)
     } else {
-      await createUser(email, await argon2.hash(password))
+      await createUser(email, passwordHash)
       await issueOtp(email) // queued — async email dispatch, returns immediately
     }
     return { requiresVerification: true, resendAfterSec: 30 }
@@ -513,6 +519,9 @@ everything above — read it alongside this document. Seeded state:
 `*@acme-corp.com` → SSO (`https://sso.example.com/acme`, provider
 "Okta (demo)"). `MockControls` exposes `getVerificationCode()`,
 `failNextWith(code)`, `setLatency(ms)`, `reset()` for demos and tests.
+One deliberate simplification: the mock draws its codes with `Math.random()` —
+fine for a demo whose codes are exposed in the panel anyway, but real backends
+must generate OTPs with a CSPRNG (§7.9); don't transliterate that line.
 
 Every adapter — including yours — must pass the contract suite:
 
@@ -556,7 +565,9 @@ following server-side measures is negligent, not minimal:
 2. **Dummy hash on miss.** Precompute one static hash at boot and verify the
    submitted password against it when the user doesn't exist (see the login
    handler in §5). Never `if (!user) return` early — the timing difference is
-   trivially measurable.
+   trivially measurable. The same work-equalization rule applies to sign-up:
+   hash the submitted password on both branches (see the §5 signup handler) —
+   the response floor is not a substitute for equal work.
 3. **Minimum-response-time floor** (200ms) on identify/login/reset/send: a
    **fixed** floor via `Promise.all([work, delay(200)])`, not random jitter —
    jitter averages out under repeated sampling.
@@ -578,7 +589,9 @@ following server-side measures is negligent, not minimal:
    password change. Reset page sets `Referrer-Policy: no-referrer`. No state
    change until the token round-trips. On success: invalidate all other
    sessions.
-9. **OTP rules.** 6 random digits; 10-minute expiry stated in the email body
+9. **OTP rules.** 6 digits from a CSPRNG (`crypto.randomInt(0, 1_000_000)` —
+   never `Math.random()`, whose xorshift128+ state is recoverable from a few
+   observed outputs); 10-minute expiry stated in the email body
    ("This code expires in 10 minutes."); max 5 attempts per challenge, then
    invalidate; honor the **2 most recent** unexpired codes (out-of-order
    email delivery) — issuing a third invalidates the first.

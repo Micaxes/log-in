@@ -62,8 +62,16 @@ export function VerifyCodeStep({ state, flow, copy, announce }: VerifyCodeStepPr
     if (before.resendAvailableAt !== null && Date.now() < before.resendAvailableAt) return
     await flow.resendCode()
     const after = flow.getState()
-    // A bumped cooldown with no error is the machine's "code sent" signal.
-    if (!after.error && after.resendAvailableAt !== before.resendAvailableAt) {
+    // A bumped cooldown with no error is the machine's "code sent" signal —
+    // but only while still on this step: a resend superseded by editEmail
+    // (or completeExternally) resets resendAvailableAt to null with no
+    // error, which must not announce a send that never happened.
+    if (
+      after.step === 'verifyCode' &&
+      !after.error &&
+      after.resendAvailableAt !== null &&
+      after.resendAvailableAt !== before.resendAvailableAt
+    ) {
       setNow(Date.now())
       announce?.(copy.codeSent(after.email))
     }
@@ -87,6 +95,7 @@ export function VerifyCodeStep({ state, flow, copy, announce }: VerifyCodeStepPr
         }}
         describedBy={contextId}
         invalid={codeError}
+        pending={state.pending}
         inputRef={inputRef}
       />
       <SubmitButton label={copy.verify} pending={state.pending} />

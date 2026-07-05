@@ -68,13 +68,20 @@ export function EmailStep({
   const handleChange = (next: string) => {
     setValue(next)
     setSuggestion(null)
+    // A machine-reported format error (Enter-key submit, no blur yet) hands
+    // off to the same live revalidation as the blur path — clearing it
+    // outright would return a still-invalid field to pristine. The 'empty'
+    // variant stays punish-late: the first character clears it silently.
+    const clearingSyntaxError =
+      state.error?.code === 'invalid-email' && state.error.detail === 'syntax'
     if (state.error) flow.clearError()
-    if (liveValidate) {
+    if (liveValidate || clearingSyntaxError) {
       if (next === '' || isValidEmailSyntax(next)) {
         setLocalError(null)
         setLiveValidate(false) // valid again — wait for the next blur
       } else {
         setLocalError(copy.errors['invalid-email'])
+        setLiveValidate(true) // keep revalidating per keystroke until fixed
       }
     }
   }
@@ -144,8 +151,13 @@ export function EmailStep({
             <button type="button" className="auth-link" onClick={applySuggestion}>
               {copy.suggestion(suggestion)}
             </button>
-            <button type="button" className="auth-link" onClick={dismissSuggestion}>
-              ×
+            <button
+              type="button"
+              className="auth-link"
+              aria-label={copy.dismissSuggestion}
+              onClick={dismissSuggestion}
+            >
+              <span aria-hidden="true">×</span>
             </button>
           </>
         )}
