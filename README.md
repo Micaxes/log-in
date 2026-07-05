@@ -37,7 +37,7 @@ The user types one email address and the system routes them — password sign-in
 ## Quickstart
 
 ```sh
-git clone <repo-url> && cd log-in
+git clone https://github.com/Micaxes/log-in.git && cd log-in
 npm install
 npm run dev
 ```
