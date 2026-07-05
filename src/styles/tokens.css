@@ -1,0 +1,226 @@
+/* ============================================================================
+   tokens.css — the ONLY file you edit to re-theme the auth flow.
+
+   Two layers of `--auth-*` custom properties:
+
+     1. PRIMITIVES  — raw palette values (a neutral ramp + a few status hues).
+                      You normally never reference these outside this file.
+     2. SEMANTIC    — the tokens auth.css actually consumes ("surface",
+                      "primary", "error", spacing, radii, motion...). Re-theme
+                      by re-pointing these at your own palette; auth.css never
+                      contains a literal color, so nothing else needs editing.
+
+   Import order matters: load tokens.css before auth.css.
+
+   Dark mode contract (both directions must win):
+     - OS preference applies via `@media (prefers-color-scheme: dark)`,
+       guarded with `:root:not([data-theme="light"])` so an explicit
+       `<html data-theme="light">` opts out.
+     - An explicit `<html data-theme="dark">` forces dark regardless of the
+       OS preference via the `:root[data-theme="dark"]` block.
+   ========================================================================= */
+
+:root {
+  /* --------------------------------------------------------------------
+     Layer 1 — primitives
+     A restrained zinc-neutral ramp plus accessible status hues. The
+     defaults are tuned so every text-on-background pairing used by
+     auth.css meets WCAG AA (4.5:1) in both themes.
+     -------------------------------------------------------------------- */
+  --auth-white: #ffffff;
+  --auth-gray-50: #fafafa;
+  --auth-gray-100: #f4f4f5;
+  --auth-gray-200: #e4e4e7;
+  --auth-gray-400: #a1a1aa;
+  --auth-gray-500: #71717a;
+  --auth-gray-600: #52525b;
+  --auth-gray-800: #27272a;
+  --auth-gray-900: #18181b;
+  --auth-gray-950: #0a0a0a;
+
+  --auth-red-50: #fef2f2;   /* error tint */
+  --auth-red-400: #f87171;  /* error text on dark surfaces */
+  --auth-red-700: #b91c1c;  /* error text on light surfaces (AA on the tint) */
+
+  --auth-green-400: #4ade80;
+  --auth-green-700: #15803d;
+
+  --auth-amber-50: #fffbeb;
+  --auth-amber-400: #fbbf24;
+  --auth-amber-700: #b45309;
+
+  /* --------------------------------------------------------------------
+     Layer 2 — semantic tokens (this is the theming surface)
+     -------------------------------------------------------------------- */
+
+  /* Typography. Sizes are px on purpose: they stay correct no matter what
+     the host sets on <html> (a 62.5% root trick would shrink rem values),
+     and the 16px base is a hard floor — iOS Safari zooms the page when a
+     focused input's font-size is below 16px. */
+  --auth-font-family: system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --auth-font-family-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo,
+    Consolas, "Liberation Mono", monospace;
+  --auth-font-size-sm: 14px;
+  --auth-font-size-base: 16px; /* never go below 16px — iOS input zoom */
+  --auth-font-size-lg: 18px;
+  --auth-font-size-xl: 24px;
+
+  /* Color — light theme (default). */
+  --auth-color-bg: var(--auth-gray-50);          /* page behind the card   */
+  --auth-color-surface: var(--auth-white);       /* card & inputs          */
+  --auth-color-text: var(--auth-gray-950);
+  --auth-color-text-muted: var(--auth-gray-600);
+
+  --auth-color-primary: var(--auth-gray-950);    /* near-black on white    */
+  --auth-color-primary-contrast: var(--auth-white);
+  --auth-color-primary-hover: var(--auth-gray-800);
+
+  --auth-color-border: var(--auth-gray-200);
+  --auth-color-border-focus: var(--auth-gray-950);
+
+  --auth-color-error: var(--auth-red-700);
+  --auth-color-error-bg: var(--auth-red-50);
+  --auth-color-success: var(--auth-green-700);
+  --auth-color-warning: var(--auth-amber-700);
+  --auth-color-warning-bg: var(--auth-amber-50);
+
+  /* Shape & rhythm. --auth-space is the 4px base unit; auth.css builds all
+     spacing as calc() multiples of it (the layout breathes on an 8px grid,
+     with half-steps for micro-gaps). Scale one token, scale the whole card. */
+  --auth-space: 4px;
+  --auth-radius-card: 12px;
+  --auth-radius-control: 8px;
+  --auth-card-max-width: 400px;
+  --auth-card-padding: calc(var(--auth-space) * 8);   /* 32px */
+  --auth-control-height: 44px; /* WCAG 2.5.8-friendly touch target */
+  --auth-shadow-card:
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 8px 24px -8px rgb(0 0 0 / 0.1);
+
+  /* Focus ring — references the semantic primary, so it re-tints itself
+     automatically when you change --auth-color-primary or switch themes. */
+  --auth-focus-ring: 0 0 0 3px
+    color-mix(in srgb, var(--auth-color-primary) 25%, transparent);
+
+  /* Motion. auth.css only ever applies these inside
+     @media (prefers-reduced-motion: no-preference) — base styles are
+     motionless, so zeroing these is never required for accessibility.
+     "-in" pairs with --auth-ease-out (decelerate into place);
+     "-out" pairs with --auth-ease-in (accelerate away). */
+  --auth-duration-out: 150ms;
+  --auth-duration-in: 250ms;
+  --auth-duration-micro: 120ms;
+  --auth-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --auth-ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Scoped UA color-scheme for the card subtree (caret, autofill dropdown,
+     native widget rendering). auth.css applies it on .auth-card only, so it
+     never leaks into the host page. Flipped to "dark" in the blocks below. */
+  --auth-color-scheme: light;
+}
+
+/* ============================================================================
+   Dark theme.
+   Block 1: follows the OS preference unless the host explicitly forces
+            light via <html data-theme="light">.
+   Block 2: explicit <html data-theme="dark"> override.
+   KEEP THE TWO BLOCKS IDENTICAL — they exist twice only because CSS cannot
+   share a rule between a media query and a selector.
+   ========================================================================= */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --auth-color-bg: var(--auth-gray-950);
+    --auth-color-surface: var(--auth-gray-900);
+    --auth-color-text: var(--auth-gray-50);
+    --auth-color-text-muted: var(--auth-gray-400);
+
+    --auth-color-primary: var(--auth-gray-50);   /* inverted: white button */
+    --auth-color-primary-contrast: var(--auth-gray-950);
+    --auth-color-primary-hover: var(--auth-gray-200);
+
+    --auth-color-border: var(--auth-gray-800);
+    --auth-color-border-focus: var(--auth-gray-50);
+
+    --auth-color-error: var(--auth-red-400);
+    --auth-color-error-bg:
+      color-mix(in srgb, var(--auth-red-400) 12%, var(--auth-gray-900));
+    --auth-color-success: var(--auth-green-400);
+    --auth-color-warning: var(--auth-amber-400);
+    --auth-color-warning-bg:
+      color-mix(in srgb, var(--auth-amber-400) 12%, var(--auth-gray-900));
+
+    --auth-shadow-card:
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 8px 24px -8px rgb(0 0 0 / 0.5);
+
+    --auth-color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --auth-color-bg: var(--auth-gray-950);
+  --auth-color-surface: var(--auth-gray-900);
+  --auth-color-text: var(--auth-gray-50);
+  --auth-color-text-muted: var(--auth-gray-400);
+
+  --auth-color-primary: var(--auth-gray-50);     /* inverted: white button */
+  --auth-color-primary-contrast: var(--auth-gray-950);
+  --auth-color-primary-hover: var(--auth-gray-200);
+
+  --auth-color-border: var(--auth-gray-800);
+  --auth-color-border-focus: var(--auth-gray-50);
+
+  --auth-color-error: var(--auth-red-400);
+  --auth-color-error-bg:
+    color-mix(in srgb, var(--auth-red-400) 12%, var(--auth-gray-900));
+  --auth-color-success: var(--auth-green-400);
+  --auth-color-warning: var(--auth-amber-400);
+  --auth-color-warning-bg:
+    color-mix(in srgb, var(--auth-amber-400) 12%, var(--auth-gray-900));
+
+  --auth-shadow-card:
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 8px 24px -8px rgb(0 0 0 / 0.5);
+
+  --auth-color-scheme: dark;
+}
+
+/* ============================================================================
+   OPTIONAL — shadcn/ui / Tailwind bridge.
+
+   If your project already uses shadcn's semantic CSS variables
+   (--background, --primary, --border, --ring, ...), uncomment this block to
+   make the auth card inherit your theme with zero further mapping.
+
+   When you enable the bridge:
+     1. DELETE (or comment out) the two dark-theme blocks above — your host
+        theme already swaps --primary etc. for dark mode, and the blocks
+        above would out-specificity this plain :root rule and fight it.
+     2. Keep tokens not listed here (fonts, spacing, motion) — or bridge
+        them too if your design system defines equivalents.
+   ========================================================================= */
+/*
+:root {
+  --auth-color-bg: var(--background);
+  --auth-color-surface: var(--card);
+  --auth-color-text: var(--card-foreground);
+  --auth-color-text-muted: var(--muted-foreground);
+
+  --auth-color-primary: var(--primary);
+  --auth-color-primary-contrast: var(--primary-foreground);
+  --auth-color-primary-hover:
+    color-mix(in srgb, var(--primary) 88%, var(--primary-foreground));
+
+  --auth-color-border: var(--border);
+  --auth-color-border-focus: var(--ring);
+
+  --auth-color-error: var(--destructive);
+  --auth-color-error-bg: color-mix(in srgb, var(--destructive) 10%, var(--card));
+
+  --auth-radius-card: var(--radius);
+  --auth-radius-control: calc(var(--radius) - 2px);
+  --auth-focus-ring: 0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
+}
+*/

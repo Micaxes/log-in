@@ -1,0 +1,826 @@
+/* ============================================================================
+   auth.css — structural styles for the auth flow. Projects rarely edit this;
+   re-theming happens entirely in tokens.css (this file uses only
+   var(--auth-*) for color / spacing / typography).
+
+   Rules of this file:
+     - Base rules are completely motionless. EVERY transition and animation
+       lives inside the single @media (prefers-reduced-motion: no-preference)
+       block at the bottom (WCAG 2.3.3; reduced-motion users get instant
+       state swaps, not a degraded layout).
+     - Interactive elements get a :focus-visible ring via --auth-focus-ring,
+       plus a transparent outline that Windows High Contrast / forced-colors
+       mode repaints (box-shadow rings disappear there).
+     - Controls are ≥ var(--auth-control-height) (44px); inline links keep a
+       ≥24px target (WCAG 2.5.8).
+   ========================================================================= */
+
+/* ----------------------------------------------------------------------
+   Card & scoped reset
+   ---------------------------------------------------------------------- */
+
+.auth-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--auth-card-max-width);
+  padding: var(--auth-card-padding);
+  border: 1px solid var(--auth-color-border);
+  border-radius: var(--auth-radius-card);
+  background: var(--auth-color-surface);
+  color: var(--auth-color-text);
+  box-shadow: var(--auth-shadow-card);
+  font-family: var(--auth-font-family);
+  font-size: var(--auth-font-size-base);
+  line-height: 1.5;
+  text-align: start;
+  /* Scoped so the card's native widgets (caret, autofill menu) follow the
+     active auth theme without touching the host page's color-scheme. */
+  color-scheme: var(--auth-color-scheme, light);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  /* The card never centers itself — page layout is the host's job. */
+}
+
+.auth-card *,
+.auth-card *::before,
+.auth-card *::after {
+  box-sizing: border-box;
+}
+
+/* Form controls don't inherit typography by default. */
+.auth-card :where(button, input) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--auth-space) * 2);
+  margin-block-end: calc(var(--auth-space) * 6);
+}
+
+.auth-form {
+  margin: 0;
+}
+
+.auth-footer {
+  margin-block-start: calc(var(--auth-space) * 6);
+  font-size: var(--auth-font-size-sm);
+  color: var(--auth-color-text-muted);
+  text-align: center;
+}
+
+/* ----------------------------------------------------------------------
+   Steps & transitions
+   ---------------------------------------------------------------------- */
+
+.auth-step {
+  width: 100%;
+}
+
+.auth-step[data-step="success"] {
+  text-align: center;
+}
+
+.auth-transition {
+  position: relative;
+}
+
+/* Clip sliding panels only while a transition is running — a permanent
+   overflow:hidden would truncate focus rings at the container edges. */
+.auth-transition:has(.auth-transition-panel[data-entering]),
+.auth-transition:has(.auth-transition-panel[data-exiting]) {
+  overflow: hidden;
+}
+
+.auth-transition-panel {
+  width: 100%;
+}
+
+/* The outgoing panel leaves the flow so the incoming one defines the
+   container's natural height while both are briefly mounted. */
+.auth-transition-panel[data-exiting] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
+/* ----------------------------------------------------------------------
+   Typography
+   ---------------------------------------------------------------------- */
+
+.auth-title {
+  margin: 0 0 calc(var(--auth-space) * 2);
+  font-size: var(--auth-font-size-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--auth-color-text);
+  text-wrap: balance;
+}
+
+/* Headings carry tabindex="-1" as programmatic focus targets (stepFocus
+   'heading'); they are not interactive, so no visible ring. */
+.auth-title:focus {
+  outline: none;
+}
+
+.auth-context {
+  margin: 0 0 calc(var(--auth-space) * 6);
+  font-size: var(--auth-font-size-sm);
+  line-height: 1.5;
+  color: var(--auth-color-text-muted);
+  text-wrap: pretty;
+}
+
+.auth-note {
+  margin: calc(var(--auth-space) * 2) 0 0;
+  font-size: var(--auth-font-size-sm);
+  line-height: 1.5;
+  color: var(--auth-color-text-muted);
+}
+
+.auth-terms {
+  margin: calc(var(--auth-space) * 3) 0 0;
+  font-size: var(--auth-font-size-sm);
+  line-height: 1.5;
+  color: var(--auth-color-text-muted);
+}
+
+.auth-terms a {
+  color: var(--auth-color-text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+  border-radius: calc(var(--auth-radius-control) - 4px);
+}
+
+.auth-terms a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ----------------------------------------------------------------------
+   Fields
+   ---------------------------------------------------------------------- */
+
+.auth-field {
+  margin-block-end: calc(var(--auth-space) * 4);
+}
+
+.auth-label {
+  display: block;
+  margin-block-end: calc(var(--auth-space) * 1.5);
+  font-size: var(--auth-font-size-sm);
+  font-weight: 500;
+  color: var(--auth-color-text);
+}
+
+.auth-input-wrap {
+  position: relative;
+}
+
+.auth-input,
+.auth-code-input {
+  width: 100%;
+  height: var(--auth-control-height);
+  padding-inline: calc(var(--auth-space) * 3);
+  border: 1px solid var(--auth-color-border);
+  border-radius: var(--auth-radius-control);
+  background: var(--auth-color-surface);
+  color: var(--auth-color-text);
+  font-size: var(--auth-font-size-base); /* ≥16px — prevents iOS focus zoom */
+}
+
+.auth-input::placeholder,
+.auth-code-input::placeholder {
+  color: color-mix(in srgb, var(--auth-color-text-muted) 70%, transparent);
+}
+
+/* Keep typed text clear of an overlaid suffix button (password eye). */
+.auth-input-wrap:has(.auth-suffix-button) .auth-input {
+  padding-inline-end: var(--auth-control-height);
+}
+
+.auth-input[aria-invalid="true"],
+.auth-code-input[aria-invalid="true"] {
+  border-color: var(--auth-color-error);
+}
+
+/* Chromium paints autofilled inputs pale yellow/blue; repaint with theme
+   colors (an opaque inset shadow is the only reliable override). */
+.auth-input:-webkit-autofill,
+.auth-input:-webkit-autofill:hover,
+.auth-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--auth-color-text);
+  caret-color: var(--auth-color-text);
+  box-shadow:
+    inset 0 0 0 1000px var(--auth-color-surface),
+    var(--auth-focus-ring);
+}
+
+.auth-input:-webkit-autofill:not(:focus) {
+  box-shadow: inset 0 0 0 1000px var(--auth-color-surface);
+}
+
+/* One input, styled — never six boxes (SPEC §11.14). */
+.auth-code-input {
+  height: calc(var(--auth-control-height) + var(--auth-space) * 2);
+  font-family: var(--auth-font-family-mono);
+  font-size: var(--auth-font-size-xl);
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+/* Suffix button (password show/hide): full 44px hit area over the input's
+   end edge; the glyph itself stays 20px. */
+.auth-suffix-button {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: var(--auth-control-height);
+  height: var(--auth-control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--auth-radius-control);
+  background: none;
+  color: var(--auth-color-text-muted);
+  cursor: pointer;
+}
+
+.auth-suffix-button:hover {
+  color: var(--auth-color-text);
+}
+
+.auth-suffix-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Field-level error and hint nodes stay mounted (aria-describedby wiring
+   must not appear/disappear); data-visible toggles rendering. */
+.auth-field-error,
+.auth-hint {
+  display: none;
+  margin-block-start: calc(var(--auth-space) * 1.5);
+  font-size: var(--auth-font-size-sm);
+  line-height: 1.5;
+}
+
+.auth-field-error {
+  color: var(--auth-color-error);
+}
+
+.auth-hint {
+  color: var(--auth-color-text-muted);
+}
+
+.auth-field-error[data-visible],
+.auth-hint[data-visible] {
+  display: block;
+}
+
+/* Caps Lock notice — always mounted inside a polite live container so its
+   text change announces; collapses when React renders no text. */
+.auth-capslock {
+  margin-block-start: calc(var(--auth-space) * 1.5);
+  font-size: var(--auth-font-size-sm);
+  color: var(--auth-color-warning);
+}
+
+.auth-capslock:empty {
+  display: none;
+}
+
+/* Email typo suggestion ("Did you mean …?"). Styled to work whether
+   .auth-suggestion is the role="status" container or the button itself. */
+.auth-suggestion {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--auth-space) * 1.5);
+  margin-block-start: calc(var(--auth-space) * 1.5);
+  font-size: var(--auth-font-size-sm);
+  color: var(--auth-color-text-muted);
+}
+
+button.auth-suggestion,
+.auth-suggestion button {
+  min-height: calc(var(--auth-space) * 6); /* ≥24px target */
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--auth-radius-control) - 4px);
+  background: none;
+  font-size: var(--auth-font-size-sm);
+  font-weight: 500;
+  color: var(--auth-color-text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+button.auth-suggestion:hover,
+.auth-suggestion button:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Password requirement lines: visible before typing (neutral), flip to met
+   as satisfied, unmet (red) only after blur/submit. Icon + text carry the
+   state alongside color (WCAG 1.4.1). */
+.auth-rule {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--auth-space) * 2);
+  margin: calc(var(--auth-space) * 1.5) 0 0;
+  font-size: var(--auth-font-size-sm);
+  color: var(--auth-color-text-muted);
+  list-style: none;
+}
+
+.auth-rule svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.auth-rule[data-state="neutral"] {
+  color: var(--auth-color-text-muted);
+}
+
+.auth-rule[data-state="met"] {
+  color: var(--auth-color-success);
+}
+
+.auth-rule[data-state="unmet"] {
+  color: var(--auth-color-error);
+}
+
+/* ----------------------------------------------------------------------
+   Strength meter — 4 unclassed segment children + a text label
+   ---------------------------------------------------------------------- */
+
+.auth-strength {
+  display: flex;
+  flex-wrap: wrap; /* lets the label drop to its own line when nested */
+  align-items: center;
+  gap: calc(var(--auth-space) * 1.5);
+  margin-block-start: calc(var(--auth-space) * 2);
+}
+
+.auth-strength > :not(.auth-strength-label) {
+  flex: 1 1 0;
+  height: var(--auth-space);
+  border-radius: 999px;
+  background: var(--auth-color-border);
+}
+
+.auth-strength-label {
+  flex-basis: 100%;
+  margin-block-start: calc(var(--auth-space) * 0.5);
+  font-size: var(--auth-font-size-sm);
+  color: var(--auth-color-text-muted);
+}
+
+/* Segment fills by score; score 0 ("Too short") leaves the track empty and
+   lets the label speak. */
+.auth-strength[data-score="1"] > :nth-child(-n + 1):not(.auth-strength-label) {
+  background: var(--auth-color-error);
+}
+
+.auth-strength[data-score="2"] > :nth-child(-n + 2):not(.auth-strength-label) {
+  background: var(--auth-color-warning);
+}
+
+.auth-strength[data-score="3"] > :nth-child(-n + 3):not(.auth-strength-label) {
+  background: color-mix(in srgb, var(--auth-color-success) 60%, var(--auth-color-warning));
+}
+
+.auth-strength[data-score="4"] > :nth-child(-n + 4):not(.auth-strength-label) {
+  background: var(--auth-color-success);
+}
+
+/* ----------------------------------------------------------------------
+   Buttons
+   ---------------------------------------------------------------------- */
+
+/* Bare .auth-button renders identically to data-variant="secondary". */
+.auth-button {
+  position: relative; /* anchors the pending spinner and the badge */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--auth-space) * 2);
+  width: 100%;
+  min-height: var(--auth-control-height);
+  padding-inline: calc(var(--auth-space) * 4);
+  border: 1px solid var(--auth-color-border);
+  border-radius: var(--auth-radius-control);
+  background: var(--auth-color-surface);
+  color: var(--auth-color-text);
+  font-size: var(--auth-font-size-base);
+  font-weight: 500;
+  text-decoration: none; /* the SSO panel renders an <a class="auth-button"> */
+  cursor: pointer;
+  appearance: none;
+}
+
+.auth-button:hover:not([data-pending]) {
+  background: color-mix(in srgb, var(--auth-color-text) 4%, var(--auth-color-surface));
+}
+
+.auth-button:active:not([data-pending]) {
+  background: color-mix(in srgb, var(--auth-color-text) 8%, var(--auth-color-surface));
+}
+
+.auth-button[data-variant="primary"] {
+  margin-block-start: calc(var(--auth-space) * 2);
+  border-color: var(--auth-color-primary);
+  background: var(--auth-color-primary);
+  color: var(--auth-color-primary-contrast);
+}
+
+.auth-button[data-variant="primary"]:hover:not([data-pending]) {
+  border-color: var(--auth-color-primary-hover);
+  background: var(--auth-color-primary-hover);
+}
+
+.auth-button[data-variant="primary"]:active:not([data-pending]) {
+  background: color-mix(in srgb, var(--auth-color-primary) 85%, var(--auth-color-primary-contrast));
+}
+
+/* Stacked buttons (OAuth column) space themselves. */
+.auth-button + .auth-button {
+  margin-block-start: calc(var(--auth-space) * 2);
+}
+
+/* OAuth provider icons; :not(.auth-spinner) so this never resizes an
+   SVG-based spinner. */
+.auth-button svg:not(.auth-spinner) {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* Pending state: the button keeps its exact dimensions (label turns
+   invisible but still occupies space; spinner overlays it) so the layout
+   never shifts. Never the disabled attribute — that drops focus and
+   strands keyboard/SR users; the machine ignores re-entrant submits. */
+.auth-button[data-pending] {
+  cursor: progress;
+}
+
+.auth-button[data-pending] > :not(.auth-spinner) {
+  visibility: hidden;
+}
+
+.auth-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 18px;
+  height: 18px;
+}
+
+/* Ring is CSS-drawn unless the spinner is an inline SVG bringing its own
+   artwork. Without motion it reads as a static progress arc; the button's
+   swapped aria-label carries the real announcement. */
+.auth-spinner:not(svg) {
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-block-start-color: currentColor;
+  border-radius: 50%;
+}
+
+.auth-button:not([data-pending]) .auth-spinner {
+  display: none;
+}
+
+/* ----------------------------------------------------------------------
+   Links & rows
+   ---------------------------------------------------------------------- */
+
+.auth-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--auth-space) * 6); /* ≥24px target (WCAG 2.5.8) */
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--auth-radius-control) - 4px);
+  background: none;
+  font-size: var(--auth-font-size-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums; /* "Resend code in 0:27" won't jitter */
+  color: var(--auth-color-text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.auth-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Cooling-down resend link: aria-disabled (still focusable/announceable),
+   never the disabled attribute. */
+.auth-link[aria-disabled="true"] {
+  color: var(--auth-color-text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+.auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--auth-space) * 2);
+  margin-block-end: calc(var(--auth-space) * 4);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--auth-space) * 3);
+  margin-block: calc(var(--auth-space) * 4);
+  font-size: var(--auth-font-size-sm);
+  color: var(--auth-color-text-muted);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px solid var(--auth-color-border);
+}
+
+/* ----------------------------------------------------------------------
+   Email pill (routed-email chip; click = change email)
+   ---------------------------------------------------------------------- */
+
+.auth-email-pill {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-block-end: calc(var(--auth-space) * 4);
+  padding: var(--auth-space) calc(var(--auth-space) * 3);
+  border: 1px solid var(--auth-color-border);
+  border-radius: 999px;
+  background: var(--auth-color-surface);
+  font-size: var(--auth-font-size-sm);
+  font-weight: 500;
+  line-height: calc(var(--auth-space) * 6); /* 24px text box → 32px pill */
+  color: var(--auth-color-text-muted);
+  cursor: pointer;
+}
+
+.auth-email-pill:hover {
+  background: color-mix(in srgb, var(--auth-color-text) 4%, var(--auth-color-surface));
+  color: var(--auth-color-text);
+}
+
+/* The pill is visually 32px; this invisible overlay extends the clickable
+   area to the full 44px control height without the chunky look. */
+.auth-email-pill::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.auth-email-pill svg {
+  width: 16px;
+  height: 16px;
+  margin-inline-start: var(--auth-space);
+  vertical-align: middle;
+  color: var(--auth-color-text-muted);
+}
+
+/* "Last used" badge inside an OAuth button; pointer-events off so clicks
+   land on the button beneath it. */
+.auth-badge {
+  position: absolute;
+  inset-inline-end: calc(var(--auth-space) * 3);
+  top: 50%;
+  translate: 0 -50%;
+  padding: calc(var(--auth-space) * 0.5) calc(var(--auth-space) * 2);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--auth-color-text) 6%, transparent);
+  font-size: calc(var(--auth-font-size-base) * 0.75);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--auth-color-text-muted);
+  pointer-events: none;
+}
+
+/* ----------------------------------------------------------------------
+   Step-level alert (always mounted; data-visible toggles it)
+   ---------------------------------------------------------------------- */
+
+.auth-alert {
+  display: none;
+  align-items: flex-start;
+  gap: calc(var(--auth-space) * 2);
+  margin-block-end: calc(var(--auth-space) * 4);
+  padding: calc(var(--auth-space) * 3);
+  border: 1px solid color-mix(in srgb, var(--auth-color-error) 25%, transparent);
+  border-radius: var(--auth-radius-control);
+  background: var(--auth-color-error-bg);
+  color: var(--auth-color-error);
+  font-size: var(--auth-font-size-sm);
+  line-height: 1.5;
+}
+
+.auth-alert[data-visible] {
+  display: flex;
+}
+
+/* ----------------------------------------------------------------------
+   Success
+   ---------------------------------------------------------------------- */
+
+.auth-success-icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--auth-space) * 12);
+  height: calc(var(--auth-space) * 12);
+  margin: 0 auto calc(var(--auth-space) * 4);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--auth-color-success) 12%, var(--auth-color-surface));
+  color: var(--auth-color-success);
+}
+
+.auth-success-icon svg {
+  width: calc(var(--auth-space) * 6);
+  height: calc(var(--auth-space) * 6);
+}
+
+/* ----------------------------------------------------------------------
+   Focus visibility
+   ---------------------------------------------------------------------- */
+
+/* Transparent outline + box-shadow ring: the shadow is the visible ring in
+   normal rendering; forced-colors mode drops box-shadows but repaints the
+   transparent outline in a system color, so focus stays visible there. */
+.auth-button:focus-visible,
+.auth-link:focus-visible,
+.auth-input:focus-visible,
+.auth-code-input:focus-visible,
+.auth-suffix-button:focus-visible,
+.auth-email-pill:focus-visible,
+button.auth-suggestion:focus-visible,
+.auth-suggestion button:focus-visible,
+.auth-terms a:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  box-shadow: var(--auth-focus-ring);
+}
+
+.auth-input:focus-visible,
+.auth-code-input:focus-visible {
+  border-color: var(--auth-color-border-focus);
+}
+
+/* An invalid field keeps its error identity while focused. */
+.auth-input[aria-invalid="true"]:focus-visible,
+.auth-code-input[aria-invalid="true"]:focus-visible {
+  border-color: var(--auth-color-error);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--auth-color-error) 20%, transparent);
+}
+
+/* ----------------------------------------------------------------------
+   Visually hidden
+   ---------------------------------------------------------------------- */
+
+/* Clip-path technique, NEVER display:none or visibility:hidden — this class
+   hides the persistent username/password autofill inputs, and password
+   managers (LastPass et al.) skip display:none fields; the live status
+   region also must stay in the accessibility tree. */
+.auth-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   MOTION — the only place transitions/animations exist. Base styles above
+   are fully functional without any of this (instant swaps).
+   ========================================================================= */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Micro-interactions: hover/focus/state tints. */
+  .auth-button,
+  .auth-link,
+  .auth-input,
+  .auth-code-input,
+  .auth-email-pill,
+  .auth-suffix-button,
+  .auth-terms a,
+  button.auth-suggestion,
+  .auth-suggestion button {
+    transition:
+      background-color var(--auth-duration-micro) var(--auth-ease-out),
+      border-color var(--auth-duration-micro) var(--auth-ease-out),
+      color var(--auth-duration-micro) var(--auth-ease-out),
+      box-shadow var(--auth-duration-micro) var(--auth-ease-out),
+      text-decoration-color var(--auth-duration-micro) var(--auth-ease-out);
+  }
+
+  .auth-strength > :not(.auth-strength-label) {
+    transition: background-color var(--auth-duration-in) var(--auth-ease-out);
+  }
+
+  /* StepTransition sets an explicit height on the container while panels
+     swap; this smooths it. */
+  .auth-transition {
+    transition: height var(--auth-duration-in) var(--auth-ease-out);
+  }
+
+  /* Directional slide+fade. Forward is the default; a backward step sets
+     --auth-slide-direction: -1 (inline style or the attribute values below)
+     to mirror the slide. With no direction hint, panels still animate with
+     the forward motion — never broken, just undirected. */
+  .auth-transition-panel[data-entering="-1"],
+  .auth-transition-panel[data-entering="back"],
+  .auth-transition-panel[data-exiting="-1"],
+  .auth-transition-panel[data-exiting="back"] {
+    --auth-slide-direction: -1;
+  }
+
+  .auth-transition-panel[data-entering] {
+    animation: auth-step-in var(--auth-duration-in) var(--auth-ease-out) both;
+  }
+
+  .auth-transition-panel[data-exiting] {
+    animation: auth-step-out var(--auth-duration-out) var(--auth-ease-in) both;
+  }
+
+  @keyframes auth-step-in {
+    from {
+      opacity: 0;
+      transform: translateX(calc(24px * var(--auth-slide-direction, 1)));
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes auth-step-out {
+    from {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateX(calc(-24px * var(--auth-slide-direction, 1)));
+    }
+  }
+
+  /* Three small oscillations when a step-level error appears. */
+  .auth-alert[data-visible] {
+    animation: auth-alert-shake 300ms var(--auth-ease-out);
+  }
+
+  @keyframes auth-alert-shake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    20% {
+      transform: translateX(-5px);
+    }
+    40% {
+      transform: translateX(5px);
+    }
+    55% {
+      transform: translateX(-3px);
+    }
+    70% {
+      transform: translateX(3px);
+    }
+    85% {
+      transform: translateX(-1px);
+    }
+  }
+
+  .auth-spinner {
+    animation: auth-spin 800ms linear infinite;
+  }
+
+  @keyframes auth-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
